@@ -30,6 +30,13 @@ struct TelaVentilador: View {
                     Text(e).font(.caption2).foregroundStyle(.orange)
                         .multilineTextAlignment(.center)
                 }
+                if !c.detalhes.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(c.detalhes, id: \.self) { Text($0) }
+                    }
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                }
                 Text("build \(BuildInfo.run) · \(BuildInfo.commit)")
                     .font(.system(size: 10).monospaced())
                     .foregroundStyle(.tertiary)
@@ -75,8 +82,8 @@ struct TelaVentilador: View {
     private var conhecido: Bool {
         if c.enviando != nil { return true }
         switch c.caminho {
-        case .iphone, .direto:      return true
-        case .procurando, .nenhum:  return false
+        case .iphone, .rede, .direto: return true
+        case .procurando, .chamando, .nenhum: return false
         }
     }
 
@@ -90,9 +97,11 @@ struct TelaVentilador: View {
             return "mudando para \(nomes[c.retrato.alvo].lowercased())…"
         }
         switch c.caminho {
-        case .procurando:      return "procurando…"
-        case .iphone(let via): return "pelo iPhone · \(via)"
+        case .procurando:      return "procurando por Bluetooth…"
+        case .chamando:        return "chamando o iPhone…"
         case .direto:          return "direto, por Bluetooth"
+        case .iphone(let via): return "pelo iPhone · \(via)"
+        case .rede(let via):   return "sem o iPhone · \(via)"
         case .nenhum:          return "sem conexão"
         }
     }

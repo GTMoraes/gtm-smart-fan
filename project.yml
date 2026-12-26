@@ -8,7 +8,7 @@ options:
 
 settings:
   base:
-    MARKETING_VERSION: "1.1"
+    MARKETING_VERSION: "1.2"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
     SWIFT_STRICT_CONCURRENCY: minimal
@@ -98,3 +98,6 @@ targets:
         NSBluetoothAlwaysUsageDescription: >-
           Sem o iPhone por perto, o relógio fala direto com o ventilador
           por Bluetooth.
+        # 1.2: o relógio fala com o ventilador pela rede local, em http
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true

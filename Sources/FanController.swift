@@ -164,7 +164,9 @@ final class FanController: NSObject, ObservableObject {
     // Acesso remoto pelo Home Assistant — o último degrau:
     // Bluetooth > HTTP local > HA. A URL mora no UserDefaults, o token no Keychain.
     @Published var haURL: String = UserDefaults.standard.string(forKey: "haURL") ?? ""
-    @Published var haEntity: String = UserDefaults.standard.string(forKey: "haEntity") ?? ""
+    @Published var haEntity: String = UserDefaults.standard.string(forKey: "haEntity") ?? "" {
+        didSet { PonteRelogio.shared.mandarAjustes() }       // saveRemote também passa por aqui
+    }
     @Published var remoteTest: RemoteTest = .idle
     @Published private(set) var hasHAToken: Bool = Keychain.read("haToken") != nil
     private var haToken: String? = Keychain.read("haToken")
@@ -173,12 +175,16 @@ final class FanController: NSObject, ObservableObject {
 
     /// Host usado no fallback por Wi-Fi. `ventilador.local` na rede de casa,
     /// `192.168.4.1` quando o iPhone está no AP do próprio ventilador.
-    @Published var wifiHost = "ventilador.local" { didSet { activeLocalHost = nil } }
+    @Published var wifiHost = "ventilador.local" {
+        didSet { activeLocalHost = nil; PonteRelogio.shared.mandarAjustes() }
+    }
 
     /// IP que o ventilador informa ao HA (atributo "ip" da entidade). O app
     /// tenta ele direto quando o ventilador.local (mDNS) não atravessa de uma
     /// rede Wi-Fi para outra — caso da rede IoT separada.
-    @Published private(set) var learnedIP: String = UserDefaults.standard.string(forKey: "fanIP") ?? ""
+    @Published private(set) var learnedIP: String = UserDefaults.standard.string(forKey: "fanIP") ?? "" {
+        didSet { if learnedIP != oldValue { PonteRelogio.shared.mandarAjustes() } }
+    }
     /// O endereço local que respondeu por último (nome ou IP).
     private var activeLocalHost: String?
 
@@ -736,6 +742,15 @@ final class FanController: NSObject, ObservableObject {
 
     // MARK: para o relógio
 
+    /// Para o relógio falar com o ventilador sem o iPhone. O IP vai na frente: o
+    /// relógio pode não resolver o nome .local.
+    var ajustesParaRelogio: AjustesRemotos {
+        var hosts: [String] = []
+        for h in [learnedIP, wifiHost] where !h.isEmpty && !hosts.contains(h) { hosts.append(h) }
+        return AjustesRemotos(ha: remoteConfigured ? haURL : "", token: remoteConfigured ? haToken ?? "" : "",
+                              entidade: haEntity, hosts: hosts)
+    }
+
     /// Algum caminho respondeu por último?
     var temCaminho: Bool {
         switch link {
@@ -744,15 +759,21 @@ final class FanController: NSObject, ObservableObject {
         }
     }
 
-    /// O app pode ter ficado parado em segundo plano: confere agora por onde o
-    /// ventilador responde e atualiza `state`. false = nenhum caminho.
+    /// O app pode ter ficado parado em segundo plano, ou acabado de acordar:
+    /// confere agora por onde o ventilador responde. false = nenhum caminho.
     func conferirAgora() async -> Bool {
         if bluetoothActive { return true }
-        // Longe de casa, esperar a rede local a cada pergunta custaria segundos.
-        if case .remote = link, remoteConfigured, await haPollState() { return true }
+        // Na rede local da última vez: continua por ela.
+        if case .wifi = link, await localProbe() { return true }
+        // O HA responde em ~1 s de qualquer lugar; procurar o ventilador na rede
+        // local, fora de casa, custa até 4,5 s, e o relógio está esperando.
+        if remoteConfigured, await haPollState(), !remoteUnavailable { return true }
         if await localProbe() { return true }
         return remoteConfigured ? await haPollState() : false
     }
+
+    /// O HA respondeu, mas diz que o ventilador está fora do ar nele.
+    private var remoteUnavailable: Bool { state.viaRemote && !state.mqttOn }
 
     // MARK: para os App Intents
 

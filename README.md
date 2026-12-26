@@ -24,9 +24,11 @@ app-ios/                          ← esta pasta é o repositório
 ├── Relogio/                      o app do relógio (1.1)
 │   ├── RelogioApp.swift          a tela: quatro botões e por onde está falando
 │   ├── Controle.swift            escolhe o caminho: iPhone ou Bluetooth direto
+│   ├── Rede.swift                a rede local e o Home Assistant, sem o iPhone (1.2)
 │   └── Radio.swift               o Bluetooth direto com o ventilador
 ├── Compartilhado/                os dois apps
 │   ├── Retrato.swift             o estado que vai do iPhone para o relógio
+│   ├── AjustesRemotos.swift      endereços e token que o iPhone manda ao relógio (1.2)
 │   └── BuildInfo.swift           reescrito pelo workflow
 ├── ferramentas/                  icone.py; atualizacao.py (manda o app assinado para o GT-SRV e avisa)
 └── .github/workflows/            build-ipa.yml e reexecutar.yml (pede de novo quando o GitHub não tem Mac livre).
@@ -35,13 +37,24 @@ app-ios/                          ← esta pasta é o repositório
 
 ## O app do relógio
 
-- **iPhone por perto:** o relógio pede e o iPhone faz, pelo caminho que tiver. O pedido acorda o app do
-  iPhone em segundo plano; ele não precisa estar aberto.
-- **Sem o iPhone** (ou se ele não alcança o ventilador, ou não responde em 5 s): o relógio procura o
-  ventilador e fala direto, por Bluetooth. Só com o app aberto na tela; ao sair, ele solta o ventilador.
-- **Por que nessa ordem:** o firmware para de anunciar enquanto alguém está conectado. Com o iPhone ligado
-  nele, o relógio nem enxerga o ventilador. Não precisou mudar o firmware.
-- **Ainda não tem:** temporizador, mostrador (complicação) e o Home Assistant direto do relógio.
+O relógio tenta nesta ordem (decisão do Gabriel, 26/12/2026):
+
+1. **Bluetooth direto.** Tem 2 s de preferência ao abrir, e a busca continua enquanto o app está na tela: chegou
+   perto, conecta. Funciona com o iPhone longe. Ao sair do app, solta o ventilador. O firmware para de anunciar
+   enquanto alguém está conectado: com o iPhone ligado nele, o relógio não o acha, e vai pelo iPhone.
+2. **Pelo iPhone**, que tem sempre alguma conexão (Wi-Fi ou 5G). Ele faz pelo caminho que tiver. O pedido acorda o app
+   dele em segundo plano; não precisa estar aberto. Com o app fechado, a primeira resposta leva alguns segundos
+   ("chamando o iPhone…").
+3. **A rede do próprio relógio** (1.2), só se o iPhone estiver fora de alcance ou não responder em 7 s: http no IP do
+   ventilador e o Home Assistant.
+
+O IP, o endereço do HA e o token vão do iPhone para o relógio sozinhos, quando o Ventilador abre no iPhone ou quando
+mudam. Sem conexão, o relógio mostra embaixo dos botões o que cada caminho respondeu. No iPhone, Ajustes › Apple Watch
+mostra o que foi enviado e o último pedido que chegou do relógio.
+
+**Ainda não tem:** temporizador e mostrador (complicação).
+
+O relógio precisa do **Modo de Desenvolvedor** ligado (Ajustes › Privacidade e Segurança, no próprio relógio).
 
 ## Uma vez só
 
@@ -62,24 +75,7 @@ app-ios/                          ← esta pasta é o repositório
 
    O GitHub não mostra de novo o valor de um segredo. Se você não tem mais o `.p8`, crie outra Team Key
    (função **Admin**) em App Store Connect › Users and Access › Integrations.
-3. **Ligar esta pasta ao repositório que já existe** (PowerShell; troque só o nome do repositório):
-
-```powershell
-$REPO = "NOME-DO-REPOSITORIO"
-cd C:\claudin\gtm\2026\random\ventilador-esp32c6\app-ios
-New-Item -ItemType Directory -Force .github\workflows | Out-Null
-Move-Item -Force PARA-A-PASTA-.github-workflows\*.yml .github\workflows
-Remove-Item PARA-A-PASTA-.github-workflows
-git init -b main
-git remote add origin "https://github.com/GTMoraes/$($REPO).git"
-git fetch origin
-git reset origin/main
-git add -A
-git commit -m "App 1.1: Apple Watch e link assinado"
-git push -u origin main
-```
-
-   O `git reset origin/main` só aponta para o histórico do GitHub: os arquivos daqui ficam como estão.
+3. Esta pasta já está ligada ao repositório `GTMoraes/gtm-smart-fan` (26/12/2026).
 
 ## Instalar pela primeira vez
 
@@ -117,7 +113,8 @@ Em 10 a 20 min o Bark avisa; o toque abre o app e o iPhone pergunta se quer inst
 | "watchOS … must be installed" | a imagem do GitHub veio sem a plataforma: veja o passo "Garantir a plataforma do watchOS" |
 | "Link assinado pulado: falta o segredo" | faltou um dos cinco segredos; ponha e rode de novo (Actions › Run workflow) |
 | O iPhone instala e o relógio não | o UDID do relógio precisa estar em Devices **antes** do build. O passo "Assinar pela sua conta" diz quantos aparelhos há no perfil do relógio |
-| Relógio: "Não achei o ventilador" com o iPhone longe | o app da AltStore ou outro iPhone pode estar segurando a conexão |
+| Relógio: "Não alcancei o ventilador" | leia as linhas embaixo dos botões: dizem o que cada caminho respondeu |
+| Relógio: "os ajustes não chegaram do iPhone" | abra o Ventilador no iPhone; em Ajustes › Apple Watch, **Ajustes enviados** diz o que foi |
 
 ## Correções aplicadas antes do primeiro build (18/09/2026)
 

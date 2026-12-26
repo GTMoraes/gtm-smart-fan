@@ -1,10 +1,11 @@
 import CoreBluetooth
 import Foundation
 
-/// Bluetooth direto do relógio com o ventilador, para quando o iPhone não está.
+/// Bluetooth direto do relógio com o ventilador: o primeiro caminho, sempre.
 ///
-/// O ventilador aceita uma conexão e some da busca enquanto ela dura. Por isso
-/// o relógio só procura quando o iPhone não resolve, e solta ao sair da tela.
+/// O ventilador aceita uma conexão e some da busca enquanto ela dura: se o iPhone
+/// está ligado nele, o relógio não o acha, e o caminho é o iPhone. Pelo mesmo
+/// motivo, o relógio solta o ventilador ao sair da tela.
 @MainActor
 final class Radio: NSObject {
     var recebeu: (Retrato) -> Void = { _ in }
@@ -52,6 +53,25 @@ final class Radio: NSObject {
         central?.stopScan()
         if let v = ventilador { central?.cancelPeripheralConnection(v) }
         esquecer()
+    }
+
+    /// Pulso abaixado: para a busca, mas não larga o ventilador se já o tem.
+    func descansar() {
+        guard ventilador == nil else { return }
+        central?.stopScan()
+        procurandoDesde = nil
+    }
+
+    /// Dá ao Bluetooth a preferência: espera até 2 s do começo da busca para o
+    /// ventilador aparecer e, se apareceu, mais 4 s para conectar.
+    func prioridade() async -> Bool {
+        while !ligado, impedimento == nil, ventilador == nil,
+              Date().timeIntervalSince(procurandoDesde ?? .distantPast) < 2 {
+            try? await Task.sleep(for: .milliseconds(100))
+            if Task.isCancelled { return ligado }
+        }
+        if ligado { return true }
+        return ventilador != nil ? await esperar(segundos: 4) : false
     }
 
     func esperar(segundos: Double) async -> Bool {

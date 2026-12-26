@@ -345,11 +345,14 @@ struct SettingsView: View {
     @ViewBuilder private var relogioESobre: some View {
         Section {
             LabeledContent("App do relógio", value: situacaoRelogio)
+            LabeledContent("Ajustes enviados", value: relogio.envio)
+            LabeledContent("Último pedido", value: relogio.ultimoPedido ?? "nenhum ainda")
         } header: {
             Text("Apple Watch")
         } footer: {
-            Text("Com o iPhone por perto, o relógio comanda por ele. Sem o iPhone, "
-                 + "fala direto com o ventilador por Bluetooth.")
+            Text("O relógio tenta por Bluetooth, direto; depois, pelo iPhone. Só se o iPhone "
+                 + "não atender ele usa a própria rede. Para isso, o endereço e o token do Home "
+                 + "Assistant são enviados a ele.")
         }
 
         Section {

@@ -19,6 +19,8 @@ struct Retrato: Equatable, Sendable {
 enum Pedido {
     static let velocidade = "velocidade"      // 0...3
     static let estado = "estado"
+    /// Hora do pedido: um atrasado não pode desfazer um mais novo.
+    static let quando = "quando"
 }
 
 extension Retrato {
