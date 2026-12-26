@@ -1,39 +1,123 @@
-# App iOS — Ventilador
+# App iOS — Ventilador (iPhone e Apple Watch)
 
-SwiftUI + CoreBluetooth. Fala BLE com o ventilador por padrão e cai para HTTP
-se o Wi-Fi do ventilador estiver ligado e o Bluetooth fora de alcance.
+SwiftUI + CoreBluetooth. O app do iPhone fala por Bluetooth com o ventilador, cai para a rede
+local e, por último, para o Home Assistant. Desde o 1.1 leva dentro o app do **Apple Watch**.
+
+Cada `git push` gera dois arquivos no GitHub Actions:
+
+- **Link assinado:** pela conta paga (ad hoc), instalado pelo Safari, com o app do relógio. Não passa
+  pelo TestFlight nem pelo App Store Connect. É o mesmo esquema do Nobreak e do Estúdio.
+- **AltStore:** sem assinatura e **sem** o app do relógio, porque a AltStore não instala nele.
 
 ## Estrutura
 
 ```
-app-ios/
-├── project.yml                      XcodeGen — gera o .xcodeproj no runner
-├── Sources/
-│   ├── VentiladorApp.swift          entry point
-│   ├── FanController.swift          BLE (principal) + HTTP (fallback)
-│   └── ContentView.swift            a interface
-└── workflow-build-ipa.yml          → renomeie para .github/workflows/build-ipa.yml
+app-ios/                          ← esta pasta é o repositório
+├── project.yml                   XcodeGen: gera o .xcodeproj no GitHub Actions
+├── Sources/                      o app do iPhone
+│   ├── VentiladorApp.swift       entrada; liga a conversa com o relógio e a atualização
+│   ├── FanController.swift       Bluetooth > rede local > Home Assistant
+│   ├── ContentView.swift, SettingsView.swift, Intents.swift
+│   ├── PonteRelogio.swift        responde aos pedidos do relógio (1.1)
+│   ├── Atualizacao.swift         avisa e instala a versão nova; o mesmo arquivo do Nobreak
+│   └── Tema.swift                as cores que o Atualizacao.swift usa
+├── Relogio/                      o app do relógio (1.1)
+│   ├── RelogioApp.swift          a tela: quatro botões e por onde está falando
+│   ├── Controle.swift            escolhe o caminho: iPhone ou Bluetooth direto
+│   └── Radio.swift               o Bluetooth direto com o ventilador
+├── Compartilhado/                os dois apps
+│   ├── Retrato.swift             o estado que vai do iPhone para o relógio
+│   └── BuildInfo.swift           reescrito pelo workflow
+├── ferramentas/                  icone.py; atualizacao.py (manda o app assinado para o GT-SRV e avisa)
+└── .github/workflows/            build-ipa.yml e reexecutar.yml (pede de novo quando o GitHub não tem Mac livre).
+                                  O Claude grava em PARA-A-PASTA-.github-workflows e o Move-Item põe aqui
 ```
 
-## Como buildar (mesmo caminho do ChargeSpeed)
+## O app do relógio
 
-> **Atalho:** existe um `ventilador-app-repo.zip` com a estrutura já montada,
-> incluindo o `.github/workflows/`. Descompacte e suba o conteúdo — não precisa
-> renomear nada.
+- **iPhone por perto:** o relógio pede e o iPhone faz, pelo caminho que tiver. O pedido acorda o app do
+  iPhone em segundo plano; ele não precisa estar aberto.
+- **Sem o iPhone** (ou se ele não alcança o ventilador, ou não responde em 5 s): o relógio procura o
+  ventilador e fala direto, por Bluetooth. Só com o app aberto na tela; ao sair, ele solta o ventilador.
+- **Por que nessa ordem:** o firmware para de anunciar enquanto alguém está conectado. Com o iPhone ligado
+  nele, o relógio nem enxerga o ventilador. Não precisou mudar o firmware.
+- **Ainda não tem:** temporizador, mostrador (complicação) e o Home Assistant direto do relógio.
 
-1. Crie um repositório e suba **o conteúdo desta pasta na raiz** — o
-   `project.yml` precisa ficar na raiz, igual ao ChargeSpeed. Mova
-   `workflow-build-ipa.yml` para `.github/workflows/build-ipa.yml`.
-2. Actions → *Build unsigned IPA* → *Run workflow*.
-3. O resumo do job traz o link do `.ipa` e o link `altstore://install?url=…`.
-4. Instale pelo LiveContainer (ou numa das três vagas de sideload).
+## Uma vez só
 
-### Repositório público ou privado
+1. **developer.apple.com › Certificates, IDs & Profiles**
+   - **Devices:** o iPhone e o relógio registrados.
+   - **Identifiers › + › App IDs › App**, Bundle ID **Explicit**, sem marcar nenhuma capability:
+     `com.gtm.ventilador` e `com.gtm.ventilador.watchkitapp`.
+2. **GitHub › o repositório do Ventilador › Settings › Secrets and variables › Actions › New repository
+   secret**, os mesmos cinco do `nobreak-ios`:
 
-Minutos de runner **macOS contam 10×** na cota gratuita. Num repositório
-**privado**, os 2.000 min/mês viram ~200 min de macOS — o build leva 5 a 10 min,
-então dá umas 20 a 40 compilações por mês. Num repositório **público**, o
-Actions é gratuito e ilimitado. Não há segredo nenhum neste código.
+   | Nome | Valor |
+   |---|---|
+   | `ASC_KEY_ID` | o Key ID da chave da API do App Store Connect |
+   | `ASC_ISSUER_ID` | o Issuer ID, no alto da página das Team Keys |
+   | `ASC_KEY_P8` | o conteúdo inteiro do `.p8` dessa chave |
+   | `APPLE_TEAM_ID` | o Team ID |
+   | `APPS_ENVIO` | no WSL do GT-SRV: `python3 ~/apps-iphone/preparar-apps.py --ver` (já copia) |
+
+   O GitHub não mostra de novo o valor de um segredo. Se você não tem mais o `.p8`, crie outra Team Key
+   (função **Admin**) em App Store Connect › Users and Access › Integrations.
+3. **Ligar esta pasta ao repositório que já existe** (PowerShell; troque só o nome do repositório):
+
+```powershell
+$REPO = "NOME-DO-REPOSITORIO"
+cd C:\claudin\gtm\2026\random\ventilador-esp32c6\app-ios
+New-Item -ItemType Directory -Force .github\workflows | Out-Null
+Move-Item -Force PARA-A-PASTA-.github-workflows\*.yml .github\workflows
+Remove-Item PARA-A-PASTA-.github-workflows
+git init -b main
+git remote add origin "https://github.com/GTMoraes/$($REPO).git"
+git fetch origin
+git reset origin/main
+git add -A
+git commit -m "App 1.1: Apple Watch e link assinado"
+git push -u origin main
+```
+
+   O `git reset origin/main` só aponta para o histórico do GitHub: os arquivos daqui ficam como estão.
+
+## Instalar pela primeira vez
+
+O app do Safari é outro app para o iPhone: não enxerga o que está no da AltStore. Só o endereço e o token do Home
+Assistant moram no iPhone; Wi-Fi, MQTT e senhas moram no ventilador, e o app novo lê dele.
+
+1. **AltStore, por cima do atual (não apague):** Actions › a execução verde › o resumo traz o link
+   `altstore://install?url=…`. Abra no Safari do iPhone. Precisa do AltServer ao alcance.
+2. **Link assinado:** o Bark manda **Ventilador: instale por aqui**. Abra no Safari do iPhone › **Instalar**.
+   Aparece um segundo Ventilador, ao lado do da AltStore.
+3. **Passar o token:** no antigo, Ajustes › **Copiar para o Ventilador novo**. No novo, permita o Bluetooth e a
+   rede local e toque em Ajustes › **Trazer do Ventilador antigo** (em até 5 minutos). Ele testa na hora.
+   Sem o AltServer por perto, crie outro token: HA › Perfil › Segurança › Tokens de acesso de longa duração.
+4. **No relógio:** o app pode chegar sozinho. Se não chegar, no iPhone abra o app **Watch**, role até
+   **Apps Disponíveis** e toque em **Instalar** ao lado do Ventilador.
+5. Confira em Ajustes › **Apple Watch** (no Ventilador novo): deve dizer **instalado**.
+6. Funcionando, apague o da AltStore. Os dois juntos disputam a conexão do ventilador, que aceita uma só.
+
+## Atualizar
+
+```powershell
+cd C:\claudin\gtm\2026\random\ventilador-esp32c6\app-ios
+git add -A
+git commit -m "o que mudou"
+git push
+```
+
+Em 10 a 20 min o Bark avisa; o toque abre o app e o iPhone pergunta se quer instalar. O relógio atualiza junto.
+
+## Se algo não funcionar
+
+| Sintoma | O que fazer |
+|---|---|
+| Build vermelho | o erro aparece escrito na execução "Reexecutar quando falta Mac"; ou baixe o artefato `logs` e salve em `app-ios\logs\` |
+| "watchOS … must be installed" | a imagem do GitHub veio sem a plataforma: veja o passo "Garantir a plataforma do watchOS" |
+| "Link assinado pulado: falta o segredo" | faltou um dos cinco segredos; ponha e rode de novo (Actions › Run workflow) |
+| O iPhone instala e o relógio não | o UDID do relógio precisa estar em Devices **antes** do build. O passo "Assinar pela sua conta" diz quantos aparelhos há no perfil do relógio |
+| Relógio: "Não achei o ventilador" com o iPhone longe | o app da AltStore ou outro iPhone pode estar segurando a conexão |
 
 ## Correções aplicadas antes do primeiro build (18/09/2026)
 

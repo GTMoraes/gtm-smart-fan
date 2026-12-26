@@ -1,9 +1,11 @@
 import SwiftUI
+import UIKit
 
 /// Tela de ajustes. Tudo aqui mora no ventilador, não no telefone — trocar de
 /// celular não perde nada, e a página web mostra os mesmos valores.
 struct SettingsView: View {
     @ObservedObject var fan: FanController
+    @ObservedObject private var relogio = PonteRelogio.shared
     @Environment(\.dismiss) private var dismiss
 
     @State private var bleName  = ""
@@ -30,9 +32,14 @@ struct SettingsView: View {
     @State private var haToken  = ""
     @State private var haErro: String?
     @FocusState private var focoSenha: Bool
+    // Do app da AltStore para o do link assinado
+    @State private var passagem: String?
+    @State private var passagemFalhou = false
 
     var body: some View {
         Form {
+            passarAjustes
+
             Section {
                 TextField("Ventilador", text: $bleName)
                     .autocorrectionDisabled()
@@ -240,14 +247,18 @@ struct SettingsView: View {
                 }
             }
 
-            Section {
-                Button("Restaurar padrão de fábrica", role: .destructive) {
-                    fan.setSetting(.factory, "")
-                    aviso = "restaurado — o ventilador está reiniciando"
+            Group {
+                relogioESobre
+
+                Section {
+                    Button("Restaurar padrão de fábrica", role: .destructive) {
+                        fan.setSetting(.factory, "")
+                        aviso = "restaurado — o ventilador está reiniciando"
+                    }
+                } footer: {
+                    Text("Apaga todos os ajustes gravados e volta ao que está no "
+                         + "config.h do firmware, inclusive desligando o pareamento.")
                 }
-            } footer: {
-                Text("Apaga todos os ajustes gravados e volta ao que está no "
-                     + "config.h do firmware, inclusive desligando o pareamento.")
             }
         }
         .navigationTitle("Ajustes")
@@ -257,8 +268,107 @@ struct SettingsView: View {
                 Button("Pronto") { dismiss() }
             }
         }
-        .onAppear { fan.lastError = nil; fan.refreshConfig(); carregar() }
+        .onAppear { fan.lastError = nil; fan.avisoAtualizacao = nil; fan.refreshConfig(); carregar() }
         .onChange(of: fan.config) { _, _ in carregar() }
+    }
+
+    /// O iPhone trata o app da AltStore e o do link assinado como dois apps: um
+    /// não enxerga o Keychain do outro. O token passa pela área de transferência,
+    /// num formato só nosso, que não sai deste iPhone e some em 5 minutos.
+    private static let formato = "com.gtm.ventilador.ajustes"
+    private var appAssinado: Bool { Bundle.main.object(forInfoDictionaryKey: "AtualizacaoURL") != nil }
+
+    @ViewBuilder private var passarAjustes: some View {
+        if !appAssinado {
+            Section {
+                Button("Copiar para o Ventilador novo") { copiarAjustes() }
+                    .disabled(!fan.remoteConfigured)
+            } header: {
+                Text("Passar para o Ventilador novo")
+            } footer: {
+                rodapePassagem(fan.remoteConfigured
+                    ? "Copia o endereço e o token do Home Assistant. Depois abra o Ventilador instalado "
+                      + "pelo Safari e, nos Ajustes dele, toque em Trazer do Ventilador antigo."
+                    : "Este app não tem o acesso remoto configurado: não há token para passar.")
+            }
+        } else if !fan.remoteConfigured || passagem != nil {
+            Section {
+                Button("Trazer do Ventilador antigo") { trazerAjustes() }
+                    .disabled(fan.remoteConfigured)
+            } header: {
+                Text("Trazer os ajustes")
+            } footer: {
+                rodapePassagem("Antes, no Ventilador da AltStore: Ajustes › Copiar para o Ventilador novo. "
+                               + "Se o iPhone perguntar, permita colar.")
+            }
+        }
+    }
+
+    private func rodapePassagem(_ instrucao: String) -> Text {
+        guard let passagem else { return Text(instrucao) }
+        return Text(passagem).foregroundStyle(passagemFalhou ? Color.red : Color.green)
+    }
+
+    private func copiarAjustes() {
+        guard let dados = fan.exportarRemoto() else { return }
+        UIPasteboard.general.setItems([[Self.formato: dados]],
+                                      options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(300)])
+        passagemFalhou = false
+        passagem = "Copiado. Vale por 5 minutos: abra agora o Ventilador novo › Ajustes › Trazer do Ventilador antigo."
+    }
+
+    private func trazerAjustes() {
+        guard let dados = UIPasteboard.general.data(forPasteboardType: Self.formato) else {
+            passagemFalhou = true
+            passagem = "Não achei nada copiado. Copie de novo no Ventilador antigo (vale por 5 minutos) e permita colar."
+            return
+        }
+        if let erro = fan.importarRemoto(dados) {
+            passagemFalhou = true
+            passagem = erro
+            return
+        }
+        UIPasteboard.general.items = []
+        haURL = fan.haURL
+        passagemFalhou = false
+        passagem = "Endereço e token trazidos. Testando…"
+        Task {
+            await fan.testRemote()
+            switch fan.remoteTest {
+            case .ok(let m):     passagem = "Trazido e funcionando: \(m)"
+            case .failed(let m): passagemFalhou = true; passagem = "Trazido, mas o teste falhou: \(m)"
+            default:             break
+            }
+        }
+    }
+
+    @ViewBuilder private var relogioESobre: some View {
+        Section {
+            LabeledContent("App do relógio", value: situacaoRelogio)
+        } header: {
+            Text("Apple Watch")
+        } footer: {
+            Text("Com o iPhone por perto, o relógio comanda por ele. Sem o iPhone, "
+                 + "fala direto com o ventilador por Bluetooth.")
+        }
+
+        Section {
+            LabeledContent("Build", value: "\(BuildInfo.run) · \(BuildInfo.commit)")
+            LinhaAtualizacao()
+        } header: {
+            Text("Sobre")
+        } footer: {
+            if let a = fan.avisoAtualizacao { Text(a) }
+        }
+    }
+
+    private var situacaoRelogio: String {
+        switch relogio.situacao {
+        case .conferindo:    return "conferindo…"
+        case .semRelogio:    return "sem relógio pareado"
+        case .faltaInstalar: return "não instalado"
+        case .instalado:     return "instalado"
+        }
     }
 
     // MARK: rede de casa

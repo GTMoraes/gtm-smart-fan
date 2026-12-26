@@ -156,6 +156,8 @@ final class FanController: NSObject, ObservableObject {
     @Published var config = FanConfig()
     @Published var link: Link = .offline
     @Published var lastError: String?
+    /// Resposta de "Procurar atualização" (Ajustes › Sobre).
+    @Published var avisoAtualizacao: String?
     @Published var wifiScan: WifiScan = .idle
     @Published var wifiTest: WifiTest = .idle
 
@@ -521,6 +523,37 @@ final class FanController: NSObject, ObservableObject {
         return nil
     }
 
+    // MARK: passar os ajustes do app da AltStore para o do link assinado
+
+    /// Só o que mora no iPhone. O resto (Wi-Fi, MQTT, senhas) mora no ventilador
+    /// e o app novo lê dele.
+    private struct Remoto: Codable {
+        var url: String
+        var token: String
+        var entidade: String
+        var ip: String
+    }
+
+    /// nil = este app não tem o acesso remoto configurado.
+    func exportarRemoto() -> Data? {
+        guard remoteConfigured, let haToken else { return nil }
+        return try? JSONEncoder().encode(Remoto(url: haURL, token: haToken, entidade: haEntity, ip: learnedIP))
+    }
+
+    /// Devolve uma mensagem de erro, ou nil.
+    func importarRemoto(_ dados: Data) -> String? {
+        guard let r = try? JSONDecoder().decode(Remoto.self, from: dados), !r.url.isEmpty, !r.token.isEmpty else {
+            return "o que foi copiado não veio do outro Ventilador"
+        }
+        if let erro = saveRemote(url: r.url, token: r.token) { return erro }
+        setEntity(r.entidade)
+        if !r.ip.isEmpty {
+            learnedIP = r.ip
+            UserDefaults.standard.set(r.ip, forKey: "fanIP")
+        }
+        return nil
+    }
+
     private func setEntity(_ id: String) {
         haEntity = id
         UserDefaults.standard.set(id, forKey: "haEntity")
@@ -699,6 +732,26 @@ final class FanController: NSObject, ObservableObject {
         } catch {
             remoteTest = .failed("sem resposta de \(haHost): \(error.localizedDescription)")
         }
+    }
+
+    // MARK: para o relógio
+
+    /// Algum caminho respondeu por último?
+    var temCaminho: Bool {
+        switch link {
+        case .bluetooth, .wifi, .remote: return true
+        case .offline, .scanning:        return false
+        }
+    }
+
+    /// O app pode ter ficado parado em segundo plano: confere agora por onde o
+    /// ventilador responde e atualiza `state`. false = nenhum caminho.
+    func conferirAgora() async -> Bool {
+        if bluetoothActive { return true }
+        // Longe de casa, esperar a rede local a cada pergunta custaria segundos.
+        if case .remote = link, remoteConfigured, await haPollState() { return true }
+        if await localProbe() { return true }
+        return remoteConfigured ? await haPollState() : false
     }
 
     // MARK: para os App Intents

@@ -1,0 +1,20 @@
+# gerados no build (GitHub Actions)
+Ventilador.xcodeproj/
+Sources/Info.plist
+Relogio/Info.plist
+build/
+build-ah/
+Payload/
+*.ipa
+*.log
+# logs do build que você baixa para o Claude ler
+logs/
+.DS_Store
+# o Claude não grava dentro de .github: deixa aqui e o Move-Item põe no lugar (ver README.md)
+PARA-A-PASTA-*/
+# nunca no repositório público
+.env
+.env.*
+*.p8
+*.p12
+*.mobileprovision
